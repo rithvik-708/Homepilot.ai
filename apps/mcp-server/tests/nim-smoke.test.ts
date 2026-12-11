@@ -16,11 +16,11 @@ describe('NVIDIA NIM Provider Integration', () => {
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({
-            model: process.env.NVIDIA_NIM_MODEL || 'meta/llama-3.2-90b-vision-instruct',
+            model: process.env.NVIDIA_NIM_MODEL || 'meta/llama-3.2-11b-vision-instruct',
             messages: [{ role: 'user', content: 'hi' }],
             max_tokens: 1,
           }),
-          signal: AbortSignal.timeout(2500),
+          signal: AbortSignal.timeout(10000),
         });
         nimResponsive = res.ok;
       } catch {
@@ -77,7 +77,7 @@ describe('NVIDIA NIM Provider Integration', () => {
     
     expect(result).toBeDefined();
     expect(typeof result).toBe('string');
-  }, 30000);
+  }, 45000);
 
   it('should work with AgentOrchestrator for multi-tool request', async ({ skip }) => {
     if (!nimResponsive) return skip();

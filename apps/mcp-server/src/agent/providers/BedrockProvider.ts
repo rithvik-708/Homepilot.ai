@@ -3,11 +3,19 @@ import { dynamicRegistry } from '../../tools/dynamic/registry.js';
 import { AgentProvider, InvokeOptions } from './AgentProvider.js';
 
 export class BedrockProvider implements AgentProvider {
-  private client: BedrockRuntimeClient;
-  private modelId = 'anthropic.claude-3-5-sonnet-20241022-v2:0'; // Recommended AWS Builder model
+  private client?: BedrockRuntimeClient;
+  private modelId: string;
+  private region: string;
+  private apiKey?: string;
 
   constructor(region: string = process.env.AWS_REGION || 'us-east-1') {
-    this.client = new BedrockRuntimeClient({ region });
+    this.region = region;
+    this.apiKey = process.env.AWS_BEDROCK_API_KEY || process.env.BEDROCK_API_KEY;
+    this.modelId = process.env.AWS_BEDROCK_MODEL || (this.apiKey ? 'amazon.nova-lite-v1:0' : 'anthropic.claude-3-5-sonnet-20241022-v2:0');
+
+    if (!this.apiKey) {
+      this.client = new BedrockRuntimeClient({ region });
+    }
   }
 
   // Maps Phase 1 MCP Zod/JSON schemas to Bedrock's Converse API Tool Format
@@ -37,6 +45,45 @@ export class BedrockProvider implements AgentProvider {
       }));
     }
 
+    // Direct HTTP invocation when an AWS Bedrock Bearer Token / API Key is configured
+    if (this.apiKey) {
+      const encodedModel = encodeURIComponent(this.modelId);
+      const url = `https://bedrock-runtime.${this.region}.amazonaws.com/model/${encodedModel}/converse`;
+
+      const payload: any = {
+        system: systemConfig,
+        messages: nonSystemMessages,
+        inferenceConfig: {
+          maxTokens: 4096,
+          temperature: 0.4,
+        },
+      };
+
+      if (!options?.forceSummary) {
+        payload.toolConfig = {
+          tools: this.getBedrockTools(),
+        };
+      }
+
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${this.apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+      });
+
+      if (!response.ok) {
+        const errorText = await response.text().catch(() => '');
+        throw new Error(`AWS Bedrock invocation failed (${response.status} ${response.statusText}): ${errorText}`);
+      }
+
+      const data = await response.json();
+      return data.output?.message;
+    }
+
+    // Standard AWS SDK client invocation (IAM Task Role on ECS Fargate)
     const command = new ConverseCommand({
       modelId: this.modelId,
       system: systemConfig,
@@ -51,7 +98,7 @@ export class BedrockProvider implements AgentProvider {
     });
 
     try {
-      const response = await this.client.send(command);
+      const response = await this.client!.send(command);
       return response.output?.message;
     } catch (error) {
       console.error('[BedrockProvider] Invocation Error:', error);

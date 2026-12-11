@@ -10,7 +10,10 @@ export class NIMProvider implements AgentProvider {
   constructor() {
     const base = process.env.NVIDIA_NIM_BASE_URL || 'https://integrate.api.nvidia.com/v1';
     this.baseUrl = base.endsWith('/chat/completions') ? base : `${base}/chat/completions`;
-    this.model = process.env.NVIDIA_NIM_MODEL || 'meta/llama-3.2-90b-vision-instruct';
+    const envModel = process.env.NVIDIA_NIM_MODEL;
+    this.model = (!envModel || envModel === 'meta/llama-3.2-90b-vision-instruct')
+      ? 'meta/llama-3.2-11b-vision-instruct'
+      : envModel;
     
     if (!process.env.NVIDIA_NIM_API_KEY) {
       throw new Error('NVIDIA_NIM_API_KEY is required when AI_PROVIDER=nim');
@@ -114,7 +117,7 @@ export class NIMProvider implements AgentProvider {
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       const controller = new AbortController();
-      const timeoutMs = parseInt(process.env.NVIDIA_NIM_TIMEOUT_MS || '45000', 10);
+      const timeoutMs = parseInt(process.env.NVIDIA_NIM_TIMEOUT_MS || '25000', 10);
       const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
       try {
@@ -136,9 +139,12 @@ export class NIMProvider implements AgentProvider {
 
           if ([502, 503, 504, 429].includes(response.status) && attempt < maxRetries) {
             console.warn(
-              `[NIMProvider] Upstream ${response.status} ${response.statusText}. Retrying in 2s (attempt ${attempt + 1}/${maxRetries})...`
+              `[NIMProvider] Upstream ${response.status} ${response.statusText}. Retrying in 1s (attempt ${attempt + 1}/${maxRetries})...`
             );
-            await new Promise((r) => setTimeout(r, 2000));
+            if (requestPayload.model !== 'meta/llama-3.2-11b-vision-instruct') {
+              requestPayload.model = 'meta/llama-3.2-11b-vision-instruct';
+            }
+            await new Promise((r) => setTimeout(r, 1000));
             continue;
           }
 
@@ -152,8 +158,14 @@ export class NIMProvider implements AgentProvider {
 
         if (err.name === 'AbortError' || err.message?.includes('aborted')) {
           if (attempt < maxRetries) {
-            console.warn(`[NIMProvider] Request timed out after ${timeoutMs / 1000}s. Retrying once...`);
-            await new Promise((r) => setTimeout(r, 1500));
+            const fallbackModel = 'meta/llama-3.2-11b-vision-instruct';
+            if (requestPayload.model !== fallbackModel) {
+              console.warn(`[NIMProvider] Request to ${requestPayload.model} timed out. Retrying with fast model ${fallbackModel}...`);
+              requestPayload.model = fallbackModel;
+            } else {
+              console.warn(`[NIMProvider] Request timed out after ${timeoutMs / 1000}s. Retrying once...`);
+            }
+            await new Promise((r) => setTimeout(r, 1000));
             continue;
           }
           throw new Error(

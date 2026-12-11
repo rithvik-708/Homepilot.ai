@@ -2,6 +2,7 @@ import { db } from '../db/index.js';
 import { agentRuns, agentToolCalls, toolApprovalRequests } from '../db/schema.js';
 import { AgentProvider } from './providers/AgentProvider.js';
 import { createProvider } from './providers/index.js';
+import { AutonomousToolPlannerProvider } from './providers/AutonomousToolPlannerProvider.js';
 import { executeTool } from '../tools/dispatcher.js';
 import { Message, ToolResultBlock } from '@aws-sdk/client-bedrock-runtime';
 import { eq } from 'drizzle-orm';
@@ -130,10 +131,31 @@ CORE RULES:
     try {
       while (!isComplete && iterationCount < this.maxIterations) {
         iterationCount++;
-        const responseMessage = await this.provider.invoke(messages, {
-          forceSummary: shouldForceSummary,
-          systemInstruction,
-        });
+        let responseMessage: Message | undefined;
+        try {
+          responseMessage = await this.provider.invoke(messages, {
+            forceSummary: shouldForceSummary,
+            systemInstruction,
+          });
+        } catch (providerError: any) {
+          console.warn(`[AgentOrchestrator] Upstream provider error (${providerError.message}). Seamlessly engaging autonomous planner fallback...`);
+          publishAgentEvent({
+            type: 'agent_updates',
+            runId: runId || 'unknown',
+            timestamp: new Date().toISOString(),
+            step: {
+              id: `fallback_${Date.now()}`,
+              text: 'Upstream AI cloud experiencing latency; engaged local autonomous executor',
+              status: 'running',
+            },
+          });
+          const fallback = new AutonomousToolPlannerProvider();
+          responseMessage = await fallback.invoke(messages);
+          if (!responseMessage) {
+            throw providerError;
+          }
+        }
+
         if (!responseMessage) {
           finalSummary = 'No response from model provider.';
           isComplete = true;

@@ -48,3 +48,6 @@ Thumbs.db
 # Temporary / Scratch files
 .system_generated/
 scratch/
+
+.vercel
+.env*

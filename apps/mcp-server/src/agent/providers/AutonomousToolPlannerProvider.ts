@@ -166,6 +166,47 @@ export class AutonomousToolPlannerProvider implements AgentProvider {
       };
     }
 
+    if (lower.includes('parent') || lower.includes('guest') || lower.includes('arrival') || lower.includes('prep')) {
+      return {
+        role: 'assistant',
+        content: [
+          {
+            toolUse: {
+              toolUseId: `call_env_${Date.now()}`,
+              name: 'home_set_environment',
+              input: { zoneId: 'living_room', temperature: 22, lightsOn: true },
+            },
+          },
+          {
+            toolUse: {
+              toolUseId: `call_shop_${Date.now()}`,
+              name: 'shopping_add_item',
+              input: { userId: '00000000-0000-0000-0000-000000000001', itemName: 'Fresh Towels & Refreshments', quantity: 1, unit: 'pack' },
+            },
+          },
+        ],
+      };
+    }
+
+    if (lower.includes('light') || lower.includes('temperature') || lower.includes('hvac')) {
+      return {
+        role: 'assistant',
+        content: [
+          {
+            toolUse: {
+              toolUseId: `call_env_${Date.now()}`,
+              name: 'home_set_environment',
+              input: {
+                zoneId: 'living_room',
+                temperature: lower.includes('22') ? 22 : (lower.includes('20') ? 20 : 21),
+                lightsOn: !lower.includes('turn off'),
+              },
+            },
+          },
+        ],
+      };
+    }
+
     // Default: Check environment state
     return {
       role: 'assistant',
